@@ -1,1 +1,15 @@
 turnip_workdir
+.idea
+
+# docs: the study notes are tracked, nothing under bin/ or dis/ is.
+#
+# bin/ holds the driver builds (138 MB total) which already live outside this repo, in
+# ../Turnip-Rutabaga-v3, ../Turnip_v27.0.0-R3, and turnip_workdir/install/lib after a build.
+# Restore them with the `cp` pair in docs/README.md. The per-build meta.json beside
+# each .so is not tracked either: its contents are quoted verbatim in docs/10-drivers.md.
+#
+# dis/ is regenerated from bin/ with llvm-nm / llvm-readelf / llvm-objdump / strings, which are
+# the only tools that parse these Android ELFs; GNU binutils cannot. The identity tables those
+# dumps feed are in docs/10-drivers.md and docs/20-differences.md.
+docs/bin/
+docs/dis/

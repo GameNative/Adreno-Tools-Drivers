@@ -6,6 +6,17 @@ on:
 permissions:
   contents: write
 
+env:
+  # One name, in one place. DRIVER_NAME is what build_turnip.sh uses for the zip
+  # filename and for meta.json's "name"; its trailing -R<n> also sets
+  # meta.json's packageVersion. The artifact and the draft release below take the
+  # same value, so the release cannot be named differently from what it ships.
+  DRIVER_NAME: GN-Turnip_v27.0.0-R1
+  # Pinned so a release is reproducible: without this the build follows whatever
+  # origin/main is at the moment the job runs. 674c54fd70e is the base every
+  # measurement in docs/ was taken on.
+  MESA_COMMIT: 674c54fd70e3c9b969075da767601254f826a447
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,25 +29,38 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build unzip flex bison git perl python3-pip glslang-tools curl zip
-          pip3 install --break-system-packages meson mako
+          # pyyaml is required, not optional: meson.build lists 'yaml' with
+          # required_if: true, so configure fails outright without it.
+          pip3 install --break-system-packages meson mako pyyaml
       - name: Build driver
         run: bash build_turnip.sh
+      - name: Verify the archive carries the release name
+        run: |
+          archive="turnip_workdir/${DRIVER_NAME}.zip"
+          test -f "$archive"
+          unzip -tq "$archive"
+          name=$(unzip -p "$archive" meta.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')
+          version=$(unzip -p "$archive" meta.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["packageVersion"])')
+          test "$name" = "${DRIVER_NAME}"
+          test "$version" = "R1"
+          printf 'archive=%s\nmeta.name=%s\nmeta.packageVersion=%s\n' \
+            "$archive" "$name" "$version" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         id: upload
         continue-on-error: true
         with:
-          name: Turnip-v27.0.0-R3
-          path: turnip_workdir/Turnip_v27.0.0-R3.zip
+          name: GN-Turnip_v27.0.0-R1
+          path: turnip_workdir/GN-Turnip_v27.0.0-R1.zip
           if-no-files-found: error
       - name: Save ZIP in a private draft if artifact upload fails
         if: steps.upload.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          archive=turnip_workdir/Turnip_v27.0.0-R3.zip
+          archive="turnip_workdir/${DRIVER_NAME}.zip"
           unzip -tq "$archive"
           release_url=$(gh release create "ci-turnip-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             "$archive" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
-            --title "Turnip R3 build ${GITHUB_RUN_NUMBER}" \
-            --notes "GitHub Actions could not store the build artifact. This draft contains the ZIP from the build.")
+            --title "GN-Turnip_v27.0.0-R1 build ${GITHUB_RUN_NUMBER}" \
+            --notes "GitHub Actions could not store the build artifact. This draft contains the GN-Turnip_v27.0.0-R1 ZIP from the build.")
           printf '[Download the ZIP from the draft release](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
