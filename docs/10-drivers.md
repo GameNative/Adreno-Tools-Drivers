@@ -132,6 +132,16 @@ differently from what it ships. Two things about it are load-bearing and were bo
 following `origin/main`, and `pyyaml` is installed although it looks optional — `meson.build` lists
 `'yaml'` with `required_if: true`, so configure fails without it and no zip is ever produced.
 
+**The artifact must have `meta.json` at its top level.** `AdrenotoolsManager.installDriver()`
+(`GameNative`, `app/src/main/java/com/winlator/contents/AdrenotoolsManager.java:147`) unzips every
+entry into a temp directory and then looks for `meta.json` *there*; if it is absent the install is
+abandoned with "a valid driver has not been selected". Because `actions/upload-artifact` always wraps
+what it is given in its own zip, uploading the built `GN-Turnip_v27.0.0-R1.zip` produced an artifact
+whose only entry was that zip — one level too deep, and every download was uninstallable. The workflow
+therefore uploads `turnip_workdir/install/lib/meta.json` and `libvulkan_freedreno.so` rather than the
+zip, so the artifact archive *is* the driver zip. The draft-release fallback uploads the raw file as a
+release asset and never had this problem.
+
 From the migration onward, the driver comes from a **branch** rather than a patch stack:
 `MESA_REPO=/data/workspace/Projects/mesa MESA_BRANCH=port-gamehub` replaces `MESA_COMMIT` and
 `apply_unified_patches()` is skipped. `MESA_COMMIT` keeps working for a pinned upstream build, which

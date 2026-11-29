@@ -34,7 +34,7 @@ jobs:
           pip3 install --break-system-packages meson mako pyyaml
       - name: Build driver
         run: bash build_turnip.sh
-      - name: Verify the archive carries the release name
+      - name: Verify the build output
         run: |
           archive="turnip_workdir/${DRIVER_NAME}.zip"
           test -f "$archive"
@@ -45,12 +45,43 @@ jobs:
           test "$version" = "R1"
           printf 'archive=%s\nmeta.name=%s\nmeta.packageVersion=%s\n' \
             "$archive" "$name" "$version" >> "$GITHUB_STEP_SUMMARY"
+      # The app installs a driver by reading a zip whose TOP LEVEL contains meta.json
+      # (AdrenotoolsManager.installDriver reads entries into a temp dir and then looks
+      # for meta.json there). actions/upload-artifact always wraps whatever it is given
+      # in its own zip, so uploading the built GN-Turnip_v27.0.0-R1.zip produced an
+      # artifact whose only entry was that zip - one level too deep, and the install
+      # failed with "a valid driver has not been selected".
+      #
+      # Uploading the two files instead makes the artifact archive itself the driver
+      # zip: download it and hand it straight to the app.
+      - name: Verify the install layout
+        run: |
+          stage="turnip_workdir/install/lib"
+          test -f "$stage/meta.json"
+          test -f "$stage/libvulkan_freedreno.so"
+          # what the app will see at the top level of the downloaded artifact
+          python3 - "$stage" <<'PY'
+          import json, os, sys
+          stage = sys.argv[1]
+          meta = json.load(open(os.path.join(stage, "meta.json")))
+          required = ["schemaVersion", "name", "libraryName", "minApi"]
+          missing = [k for k in required if k not in meta]
+          assert not missing, "meta.json missing keys: %s" % missing
+          assert meta["libraryName"] == "libvulkan_freedreno.so", meta["libraryName"]
+          assert os.path.isfile(os.path.join(stage, meta["libraryName"]))
+          print("install layout ok: name=%s libraryName=%s" % (meta["name"], meta["libraryName"]))
+          PY
       - uses: actions/upload-artifact@v4
         id: upload
         continue-on-error: true
         with:
           name: GN-Turnip_v27.0.0-R1
-          path: turnip_workdir/GN-Turnip_v27.0.0-R1.zip
+          # Both files sit in the same directory, so the artifact root is that
+          # directory - meta.json lands at the top level, which is what the installer
+          # requires. Do not replace this with the built .zip: that nests it.
+          path: |
+            turnip_workdir/install/lib/meta.json
+            turnip_workdir/install/lib/libvulkan_freedreno.so
           if-no-files-found: error
       - name: Save ZIP in a private draft if artifact upload fails
         if: steps.upload.outcome == 'failure'
