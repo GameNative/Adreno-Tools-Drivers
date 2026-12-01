@@ -79,9 +79,12 @@ image is wrong. This is a corruption-by-construction patch.
 (`chip >= 7 && cs_shared_mem_size >= 32 * 1024`, true on A830) and implements it by compiling task
 and mesh shaders as **compute** pipelines into a device-wide ring, forcing sysmem for any render
 pass containing a mesh draw. 0002 invents mesh resource limits (`maxMeshPayloadAndSharedMemorySize
-= 16384 + 28672`) and a half-wave subgroup rule. 0004 re-implements a bindless invalidate that
-upstream already emits at `tu_cmd_buffer.cc:422`. 0005 aliases every IB BO through a VBO — two
-extra kernel objects and six ioctls per BO, which no other build does.
+= 16384 + 28672`) and a half-wave subgroup rule. 0004's bindless invalidate is redundant for the
+flush path, where upstream already emits it at `tu_cmd_buffer.cc:422`, but the descriptor-set-bind
+path in `tu6_emit_descriptor_sets` has no A8XX invalidate at all — that gap is picked up separately
+by `a8xx/0003`, which is applied, and is the only part of 0004 that is not already upstream. 0005
+aliases every IB BO through a VBO — two extra kernel objects and six ioctls per BO, which no other
+build does; it is applied only when `APPLY_A8XX_IB_ALIAS=1`.
 
 **`a8xx/0002-scope-pipeline-and-mesh-to-a8xx`.** Gates mesh to A8XX (it depends on 0001) and adds
 `limit_interpolation`, a hardcoded chip-id list that silently disables `fdm_per_layer` and sample

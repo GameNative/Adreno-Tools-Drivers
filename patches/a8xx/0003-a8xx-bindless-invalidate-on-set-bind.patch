@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joshua Tam <297250+joshuatam@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 02:00:00 +0800
+Subject: [PATCH] tu: Invalidate the bindless base cache when a set is bound on A8XX
+
+A8XX dropped the bindless bits from SP_UPDATE_CNTL: the write is accepted and
+ignored, so nothing tells the SP that the bindless base descriptors changed.
+tu6_emit_descriptor_sets() is where set_iova is handed to the GPU, and it still
+relies on that register write alone, so on A8XX a set whose base address moves
+can be fetched from the previous address.
+
+That is invisible for a set allocated once and bound for its lifetime, which is
+what vkCmdBindDescriptorSets does. It is not invisible for
+VK_EXT_descriptor_buffer, where tu_set_descriptor_buffer_offsets() computes
+descriptor_buffer_iova[buffer] + offset per bind; a stale base then points at a
+different frame's descriptors and the shader fetches image and buffer
+descriptors out of memory the driver never wrote, which faults the GPU.
+
+Use SP_GFX_BINDLESS_INVALIDATE / SP_CS_BINDLESS_INVALIDATE for the chip, which
+is the register upstream already emits on the flush path
+(TU_CMD_FLAG_BINDLESS_DESCRIPTOR_INVALIDATE). The invalidate packet is the same
+size as the register write it replaces, so the draw-state sizing in the
+graphics path is unchanged.
+
+The same dead write sits in tu_init_hw() and in the clear/blit path's
+r3d_common(); invalidate there too, because those run with a freshly reset
+context where stale descriptors are exactly what the reset left behind.
+
+Validated against Mesa 674c54f with a8xx/0001-device-compatibility,
+a6xx/0002-kgsl-context-recovery and common/tu-suballoc-pipeline-1m applied.
+---
+diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
+index 959c0d6..a8cfc08 100644
+--- a/src/freedreno/vulkan/tu_clear_blit.cc
++++ b/src/freedreno/vulkan/tu_clear_blit.cc
+@@ -1217,6 +1217,14 @@ r3d_common(struct tu_cmd_buffer *cmd, struct tu_cs *cs, enum r3d_type type,
+          .cs_bindless = CHIP == A6XX ? 0x1f : 0xff,
+          .gfx_bindless = CHIP == A6XX ? 0x1f : 0xff,));
+ 
++   /* A8XX dropped the bindless bits from SP_UPDATE_CNTL; the clear and blit
++    * path re-enables them here, so invalidate through the A8XX registers.
++    */
++   if (CHIP >= A8XX) {
++      tu_cs_emit_regs(cs, A6XX_SP_GFX_BINDLESS_INVALIDATE(1));
++      tu_cs_emit_regs(cs, A6XX_SP_CS_BINDLESS_INVALIDATE(1));
++   }
++
+    with_crb (cs, 2 * 5 + 2 * 12 + 2 * 3) {
+       tu6_emit_xs_config<CHIP>(crb, { .vs = vs, .fs = fs });
+       struct tu_pvtmem_config pvtmem = {};
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index 905ca4d..45bc2d7 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -2516,6 +2516,14 @@ tu_init_hw(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+          .cs_bindless = CHIP == A6XX ? 0x1f : 0xff,
+          .gfx_bindless = CHIP == A6XX ? 0x1f : 0xff,));
+ 
++   /* A8XX cannot invalidate the bindless base cache through SP_UPDATE_CNTL, and
++    * this runs after a context reset, where stale descriptors are possible.
++    */
++   if (CHIP >= A8XX) {
++      tu_cs_emit_regs(cs, A6XX_SP_CS_BINDLESS_INVALIDATE(1));
++      tu_cs_emit_regs(cs, A6XX_SP_GFX_BINDLESS_INVALIDATE(1));
++   }
++
+    tu_cs_emit_wfi(cs);
+ 
+    if (dev->dbg_cmdbuf_stomp_cs) {
+@@ -4853,10 +4861,22 @@ tu6_emit_descriptor_sets(struct tu_cmd_buffer *cmd,
+       }
+    }
+ 
+-   tu_cs_emit_regs(cs, SP_UPDATE_CNTL(CHIP,
+-      .cs_bindless = bind_point == VK_PIPELINE_BIND_POINT_COMPUTE ? CHIP == A6XX ? 0x1f : 0xff : 0,
+-      .gfx_bindless = bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS ? CHIP == A6XX ? 0x1f : 0xff : 0,
+-   ));
++   /* A8XX dropped the bindless bits from SP_UPDATE_CNTL, so that write is dead
++    * there and the bindless base cache is never invalidated when a set's base
++    * address changes. One invalidate packet is the same size as the register
++    * write it replaces, so the draw-state sizing below stays correct.
++    */
++   if (CHIP >= A8XX) {
++      if (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS)
++         tu_cs_emit_regs(cs, A6XX_SP_GFX_BINDLESS_INVALIDATE(1));
++      else
++         tu_cs_emit_regs(cs, A6XX_SP_CS_BINDLESS_INVALIDATE(1));
++   } else {
++      tu_cs_emit_regs(cs, SP_UPDATE_CNTL(CHIP,
++         .cs_bindless = bind_point == VK_PIPELINE_BIND_POINT_COMPUTE ? CHIP == A6XX ? 0x1f : 0xff : 0,
++         .gfx_bindless = bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS ? CHIP == A6XX ? 0x1f : 0xff : 0,
++      ));
++   }
+ 
+    if (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
+       assert(cs->cur == cs->end); /* validate draw state size */

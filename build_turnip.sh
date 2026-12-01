@@ -83,6 +83,14 @@ apply_unified_patches() {
 
     apply_patch a6xx/0002-kgsl-context-recovery.patch
     apply_patch common/tu-suballoc-pipeline-1m.patch
+    apply_patch a8xx/0003-a8xx-bindless-invalidate-on-set-bind.patch
+
+    # Independent A8XX hang fix: freeing IB memory with GPUMEM_FREE_ID hangs the
+    # GPU even when idle. Off by default so a fault change can be attributed to
+    # one patch; set APPLY_A8XX_IB_ALIAS=1 to include it.
+    if [ "${APPLY_A8XX_IB_ALIAS:-0}" = "1" ]; then
+        apply_patch a8xx/mesh-and-compute/0005-tu-kgsl-Fetch-A8XX-command-streams-through-a-virtual.patch
+    fi
 
     for script in a8xx/a8xx_resolve_cr_cntl.py a8xx/a8xx_lrz_color_mask.py; do
         python3 -B "$REPO_ROOT/patches/$script"
@@ -94,6 +102,8 @@ apply_unified_patches() {
     grep -Fq '0x44041430' src/freedreno/common/freedreno_devices.py
     grep -Fq '0x44051431' src/freedreno/common/freedreno_devices.py
     grep -Fq 'vk_memory_budget_used(physical_device->memory_budget, 0)' src/freedreno/vulkan/tu_device.cc
+    grep -Fq 'A6XX_SP_CS_BINDLESS_INVALIDATE(1)' src/freedreno/vulkan/tu_cmd_buffer.cc
+    grep -Fq 'A6XX_SP_GFX_BINDLESS_INVALIDATE(1)' src/freedreno/vulkan/tu_clear_blit.cc
     python3 -m py_compile src/freedreno/common/freedreno_devices.py
 }
 
