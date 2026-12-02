@@ -125,10 +125,10 @@ manifest claiming `R2`.
 
 ### The CI release
 
-`.github/workflows/build_turnip.yml` produces **`GN-Turnip_v27.0.0-R1`** — that single `DRIVER_NAME`
+`.github/workflows/build_turnip.yml` produces **`GN-Turnip_v27.0.0-R2`** — that single `DRIVER_NAME`
 env is the artifact name, the zip filename and `meta.json`'s `name`, so the release cannot be named
 differently from what it ships. Two things about it are load-bearing and were both wrong before:
-`MESA_COMMIT` pins the base (`674c54fd70e`, the one every measurement here was taken on) rather than
+`MESA_COMMIT` pins the base (`55823cb5a4a`, the one every measurement here was taken on) rather than
 following `origin/main`, and `pyyaml` is installed although it looks optional — `meson.build` lists
 `'yaml'` with `required_if: true`, so configure fails without it and no zip is ever produced.
 

@@ -11,8 +11,8 @@ INSTALL_DIR="$WORKDIR/install"
 NDKVER="android-ndk-r29"
 NDK="$WORKDIR/$NDKVER/toolchains/llvm/prebuilt/linux-x86_64/bin"
 MIN_API=28
-MESA_COMMIT="${MESA_COMMIT:-}"
-DRIVER_NAME="${DRIVER_NAME:-GN-Turnip-V27}"
+MESA_COMMIT="${MESA_COMMIT:-55823cb5a4ad95fec020773c3aa52c97a196c2c9}"
+DRIVER_NAME="${DRIVER_NAME:-GN-Turnip_v27.0.0-R2}"
 MESA_SYM="${MESA_SYM:-0}"
 MESA_REPO="${MESA_REPO:-}"
 MESA_BRANCH="${MESA_BRANCH:-}"
@@ -104,6 +104,16 @@ apply_unified_patches() {
     grep -Fq 'vk_memory_budget_used(physical_device->memory_budget, 0)' src/freedreno/vulkan/tu_device.cc
     grep -Fq 'A6XX_SP_CS_BINDLESS_INVALIDATE(1)' src/freedreno/vulkan/tu_cmd_buffer.cc
     grep -Fq 'A6XX_SP_GFX_BINDLESS_INVALIDATE(1)' src/freedreno/vulkan/tu_clear_blit.cc
+
+    # A python rewriter prints a warning and skips a file rather than failing, so a
+    # patch that stops matching upstream leaves a green build with the fix missing.
+    # One marker per script, at the site the script is meant to create.
+    grep -Fq 'REG_A8XX_RB_RESOLVE_CR_CNTL' src/freedreno/common/freedreno_devices.py
+    grep -Fq 'bypass legacy gmsm magic check' src/util/u_gralloc/u_gralloc_fallback.c
+    grep -Fq 'wn_ahb_usage' src/vulkan/runtime/vk_android.c
+    grep -Fq 'kgsl_recovery_enabled' src/freedreno/vulkan/tu_knl_kgsl.cc
+    grep -Fq 'GRAS_LRZ_COLOR_COMP_MASK' src/freedreno/vulkan/tu_pipeline.cc
+    grep -Fq 'U_GRALLOC_TYPE_AIMAPPER' src/util/u_gralloc/u_gralloc.c
     python3 -m py_compile src/freedreno/common/freedreno_devices.py
 }
 
@@ -212,8 +222,8 @@ package_driver() {
     archive="$WORKDIR/$DRIVER_NAME.zip"
 
     # packageVersion follows the release suffix of DRIVER_NAME, so a build named
-    # GN-Turnip_v27.0.0-R1 cannot ship a meta.json claiming R2. A name without a
-    # -R<n> suffix keeps the historical R2 default.
+    # …-R1 cannot ship a meta.json claiming R2. A name without a -R<n> suffix
+    # keeps the historical R2 default.
     pkg_ver="R2"
     [[ "$DRIVER_NAME" =~ -R([0-9]+)$ ]] && pkg_ver="R${BASH_REMATCH[1]}"
 

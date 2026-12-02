@@ -11,11 +11,11 @@ env:
   # filename and for meta.json's "name"; its trailing -R<n> also sets
   # meta.json's packageVersion. The artifact and the draft release below take the
   # same value, so the release cannot be named differently from what it ships.
-  DRIVER_NAME: GN-Turnip_v27.0.0-R1
+  DRIVER_NAME: GN-Turnip_v27.0.0-R2
   # Pinned so a release is reproducible: without this the build follows whatever
-  # origin/main is at the moment the job runs. 674c54fd70e is the base every
-  # measurement in docs/ was taken on.
-  MESA_COMMIT: 674c54fd70e3c9b969075da767601254f826a447
+  # origin/main is at the moment the job runs. 55823cb5a4a is the base the R2
+  # driver was built and validated against; every patch in patches/ applies to it.
+  MESA_COMMIT: 55823cb5a4ad95fec020773c3aa52c97a196c2c9
 
 jobs:
   build:
@@ -42,13 +42,13 @@ jobs:
           name=$(unzip -p "$archive" meta.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')
           version=$(unzip -p "$archive" meta.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["packageVersion"])')
           test "$name" = "${DRIVER_NAME}"
-          test "$version" = "R1"
+          test "$version" = "${DRIVER_NAME##*-}"
           printf 'archive=%s\nmeta.name=%s\nmeta.packageVersion=%s\n' \
             "$archive" "$name" "$version" >> "$GITHUB_STEP_SUMMARY"
       # The app installs a driver by reading a zip whose TOP LEVEL contains meta.json
       # (AdrenotoolsManager.installDriver reads entries into a temp dir and then looks
       # for meta.json there). actions/upload-artifact always wraps whatever it is given
-      # in its own zip, so uploading the built GN-Turnip_v27.0.0-R1.zip produced an
+      # in its own zip, so uploading the built ${DRIVER_NAME}.zip produced an
       # artifact whose only entry was that zip - one level too deep, and the install
       # failed with "a valid driver has not been selected".
       #
@@ -75,7 +75,7 @@ jobs:
         id: upload
         continue-on-error: true
         with:
-          name: GN-Turnip_v27.0.0-R1
+          name: ${{ env.DRIVER_NAME }}
           # Both files sit in the same directory, so the artifact root is that
           # directory - meta.json lands at the top level, which is what the installer
           # requires. Do not replace this with the built .zip: that nests it.
@@ -92,6 +92,6 @@ jobs:
           unzip -tq "$archive"
           release_url=$(gh release create "ci-turnip-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             "$archive" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
-            --title "GN-Turnip_v27.0.0-R1 build ${GITHUB_RUN_NUMBER}" \
-            --notes "GitHub Actions could not store the build artifact. This draft contains the GN-Turnip_v27.0.0-R1 ZIP from the build.")
+            --title "${DRIVER_NAME} build ${GITHUB_RUN_NUMBER}" \
+            --notes "GitHub Actions could not store the build artifact. This draft contains the ${DRIVER_NAME} ZIP from the build.")
           printf '[Download the ZIP from the draft release](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
